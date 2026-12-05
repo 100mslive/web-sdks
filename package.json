@@ -79,7 +79,7 @@
     "@babel/helpers": "^7.29.2",
     "@babel/runtime": "^7.29.2",
     "braces": "^3.0.3",
-    "cross-spawn": "^7.0.6",
+    "cross-spawn": "^7.1.2",
     "flatted": "^3.4.2",
     "micromatch": "^4.0.8",
     "@isaacs/brace-expansion": "^5.0.1",
