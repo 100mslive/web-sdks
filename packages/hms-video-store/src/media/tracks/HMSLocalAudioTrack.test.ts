@@ -285,6 +285,48 @@ describe('HMSLocalAudioTrack interruptions', () => {
     expect(interruptions).toEqual([]);
   });
 
+  /**
+   * A peer that started muted with the mic permission already granted. Reopening the mic on
+   * foreground would light the browser's mic indicator for a track that stays disabled.
+   */
+  it('does not open the mic on foreground for a peer that started muted', async () => {
+    const eventBus = new EventBus();
+    const interruptions: unknown[] = [];
+    eventBus.trackInterruption.subscribe(interruption => interruptions.push(interruption));
+
+    const track = makeLocalAudioTrack(eventBus);
+    (track.nativeTrack as any).label = 'MediaStreamAudioDestinationNode';
+    (track.nativeTrack as any).enabled = false;
+    (track as any).permissionState = 'granted';
+
+    setVisibility('hidden');
+    await (track as any).handleVisibilityChange();
+    setVisibility('visible');
+    await (track as any).handleVisibilityChange();
+
+    expect(getAudioTrackMock).not.toHaveBeenCalled();
+    expect(track.nativeTrack.label).toBe('MediaStreamAudioDestinationNode');
+    expect(interruptions).toEqual([]);
+
+    // unmuting is what acquires the mic
+    await track.setEnabled(true);
+    expect(getAudioTrackMock).toHaveBeenCalledTimes(1);
+    expect(track.nativeTrack.id).toBe('track-2');
+  });
+
+  // an interruption recorded on a disabled mic is still recovered, so the held device comes back
+  it('still recovers an interrupted mic on foreground while the peer is muted', async () => {
+    const track = makeLocalAudioTrack(new EventBus());
+    await track.setEnabled(false);
+    (track as any).permissionState = 'granted';
+
+    (track as any).handleTrackMute();
+    await (track as any).handleVisibilityChange();
+
+    expect(getAudioTrackMock).toHaveBeenCalledTimes(1);
+    expect(track.enabled).toBe(false);
+  });
+
   // getUserMedia resolving is not proof of capture - iOS hands back a muted track mid-interruption
   it('does not end the interruption when the reacquired mic is still not capturing', async () => {
     const eventBus = new EventBus();

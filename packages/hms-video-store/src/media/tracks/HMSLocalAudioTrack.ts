@@ -131,8 +131,12 @@ export class HMSLocalAudioTrack extends HMSAudioTrack {
       return;
     }
     this.sendInterruptionAnalytics({ started: false, reason: 'visibility-change' });
-    if (this.permissionState && this.permissionState !== 'granted') {
+    if (!this.isPermissionGranted()) {
       this.handlePermissionNotGranted();
+      return;
+    }
+    if (this.isMutedByUser()) {
+      HMSLogger.d(this.TAG, 'visibility: visible, track disabled, not reacquiring', `${this}`);
       return;
     }
     try {
@@ -142,6 +146,15 @@ export class HMSLocalAudioTrack extends HMSAudioTrack {
     }
     this.notifyIfStillInterrupted('visibility-change');
   };
+
+  /** unknown counts as granted, the permissions API is missing on some browsers */
+  private isPermissionGranted = () => !this.permissionState || this.permissionState === 'granted';
+
+  /**
+   * Disabled by the user, not by an interruption. A muted peer's empty or ended track looks stale,
+   * but reopening the mic for it only lights the mic indicator; setEnabled(true) reacquires on unmute.
+   */
+  private isMutedByUser = () => !this.interrupted && !this.enabled;
 
   /**
    * The mic cannot come back while the permission is not granted, so an interruption that is still
