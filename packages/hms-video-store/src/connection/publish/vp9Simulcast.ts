@@ -29,19 +29,33 @@ type CodecWithScalability = RTCRtpCodecCapability & { scalabilityModes?: string[
 const isVP9 = (codec: RTCRtpCodecCapability) => codec.mimeType.toLowerCase() === 'video/vp9';
 
 /**
+ * Whether the browser reads several VP9 encodings as legacy SVC (one stream) even with a
+ * scalabilityMode on each: WebKit (Safari, every iOS browser) and Chrome before M113.
+ */
+export function usesLegacyVP9Encodings(browser: { name?: string; major?: string }, os?: { name?: string }): boolean {
+  const name = browser.name?.toLowerCase() || '';
+  if (name.includes('safari') || os?.name?.toLowerCase() === 'ios') {
+    return true;
+  }
+  return name === 'chrome' && Number(browser.major) < 113;
+}
+
+/**
  * Codec preferences for a simulcast video transceiver: every sender codec except VP9 when the
- * browser reports VP9 scalability modes without L1T3, otherwise undefined (no change). Chrome
- * doesn't report scalabilityModes in capabilities, so absence means unknown, not unsupported.
+ * browser can't send VP9 as simulcast (legacy encodings, or reported modes without L1T3),
+ * otherwise undefined (no change). Chrome doesn't report scalabilityModes, so absence is unknown.
  */
 export function simulcastCodecPreferences(
   capabilities: RTCRtpCapabilities | null | undefined,
+  legacyEncodings = false,
 ): RTCRtpCodecCapability[] | undefined {
   const codecs = capabilities?.codecs || [];
   const vp9Modes = codecs.filter(isVP9).map(codec => (codec as CodecWithScalability).scalabilityModes);
-  if (!vp9Modes.length || vp9Modes.some(modes => !modes || modes.includes(VP9_SIMULCAST_SCALABILITY_MODE))) {
+  if (!vp9Modes.length) {
     return undefined;
   }
-  return codecs.filter(codec => !isVP9(codec));
+  const supported = vp9Modes.some(modes => !modes || modes.includes(VP9_SIMULCAST_SCALABILITY_MODE));
+  return supported && !legacyEncodings ? undefined : codecs.filter(codec => !isVP9(codec));
 }
 
 const sameCodec = (a: RTCRtpCodecCapability, b: RTCRtpCodecCapability) =>

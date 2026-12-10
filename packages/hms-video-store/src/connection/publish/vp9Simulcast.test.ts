@@ -1,6 +1,7 @@
 import {
   commonCodecs,
   simulcastCodecPreferences,
+  usesLegacyVP9Encodings,
   VP9_SIMULCAST_SCALABILITY_MODE,
   withVP9SimulcastMode,
 } from './vp9Simulcast';
@@ -64,6 +65,10 @@ describe('simulcastCodecPreferences', () => {
     expect(simulcastCodecPreferences(caps(vp8, p0, p2))).toEqual([vp8]);
   });
 
+  it('drops VP9 on browsers with legacy VP9 encodings', () => {
+    expect(simulcastCodecPreferences(caps(vp8, vp9), true)).toEqual([vp8]);
+  });
+
   it('changes nothing without VP9 or capabilities', () => {
     expect(simulcastCodecPreferences(caps(vp8))).toBeUndefined();
     expect(simulcastCodecPreferences(null)).toBeUndefined();
@@ -85,5 +90,19 @@ describe('withVP9SimulcastMode copy', () => {
     const input = params('video/VP9', [{ rid: 'q' }, { rid: 'f' }]);
     withVP9SimulcastMode(input);
     expect(modes(input)).toEqual([undefined, undefined]);
+  });
+});
+
+describe('usesLegacyVP9Encodings', () => {
+  it.each([
+    [{ name: 'Chrome', major: '112' }, undefined, true],
+    [{ name: 'Chrome', major: '113' }, undefined, false],
+    [{ name: 'Chrome', major: '158' }, { name: 'macOS' }, false],
+    [{ name: 'Safari', major: '18' }, undefined, true],
+    [{ name: 'Mobile Safari', major: '18' }, undefined, true],
+    [{ name: 'Chrome', major: '140' }, { name: 'iOS' }, true],
+    [{ name: 'Firefox', major: '140' }, undefined, false],
+  ])('%j on %j -> %s', (browser, os, expected) => {
+    expect(usesLegacyVP9Encodings(browser, os)).toBe(expected);
   });
 });

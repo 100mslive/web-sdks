@@ -1,9 +1,9 @@
 import { HMSMediaStream } from './HMSMediaStream';
 import HMSPublishConnection from '../../connection/publish/publishConnection';
-import { commonCodecs, simulcastCodecPreferences } from '../../connection/publish/vp9Simulcast';
+import { commonCodecs, simulcastCodecPreferences, usesLegacyVP9Encodings } from '../../connection/publish/vp9Simulcast';
 import { SimulcastLayer } from '../../interfaces';
 import HMSLogger from '../../utils/logger';
-import { isNode } from '../../utils/support';
+import { isNode, parsedUserAgent } from '../../utils/support';
 import { HMSAudioTrackSettings, HMSVideoTrackSettings } from '../settings';
 import { HMSLocalTrack, HMSLocalVideoTrack } from '../tracks';
 
@@ -44,7 +44,10 @@ export class HMSLocalStream extends HMSMediaStream {
 
   /** Without VP9 L1T3 support a simulcast VP9 sender sends only its first (lowest) layer, so keep it on VP8. */
   private excludeVP9IfUnsupported(transceiver: RTCRtpTransceiver) {
-    const preferences = simulcastCodecPreferences(RTCRtpSender.getCapabilities?.('video'));
+    const preferences = simulcastCodecPreferences(
+      RTCRtpSender.getCapabilities?.('video'),
+      usesLegacyVP9Encodings(parsedUserAgent.getBrowser(), parsedUserAgent.getOS()),
+    );
     if (!preferences) {
       return;
     }
