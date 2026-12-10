@@ -64,11 +64,12 @@ export default class HMSPublishConnection extends HMSConnection {
 
   /** Runs after every answer: the codec is only known once negotiated, and new senders can appear. */
   private async enableVP9Simulcast() {
-    let senders: RTCRtpSender[] = [];
+    let senders: RTCRtpSender[];
     try {
       senders = this.nativeConnection.getSenders();
     } catch (error) {
       HMSLogger.w(this.TAG, 'getSenders failed, VP9 simulcast not checked', error);
+      return;
     }
     for (const sender of senders) {
       try {
