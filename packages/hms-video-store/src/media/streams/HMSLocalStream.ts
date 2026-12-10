@@ -1,8 +1,9 @@
 import { HMSMediaStream } from './HMSMediaStream';
 import HMSPublishConnection from '../../connection/publish/publishConnection';
+import { commonCodecs, simulcastCodecPreferences, usesLegacyVP9Encodings } from '../../connection/publish/vp9Simulcast';
 import { SimulcastLayer } from '../../interfaces';
 import HMSLogger from '../../utils/logger';
-import { isNode } from '../../utils/support';
+import { isNode, parsedUserAgent } from '../../utils/support';
 import { HMSAudioTrackSettings, HMSVideoTrackSettings } from '../settings';
 import { HMSLocalTrack, HMSLocalVideoTrack } from '../tracks';
 
@@ -22,6 +23,9 @@ export class HMSLocalStream extends HMSMediaStream {
       sendEncodings: this.getTrackEncodings(track, simulcastLayers),
     });
     this.setPreferredCodec(transceiver, track.nativeTrack.kind);
+    if (simulcastLayers.length > 1 && track instanceof HMSLocalVideoTrack) {
+      this.excludeVP9IfUnsupported(transceiver);
+    }
     track.transceiver = transceiver;
     return transceiver;
   }
@@ -36,6 +40,32 @@ export class HMSLocalStream extends HMSMediaStream {
   // @ts-ignore
   setPreferredCodec(_transceiver: RTCRtpTransceiver, _kind: string) {
     // TODO: Some browsers don't support setCodecPreferences, resort to SDPMunging?
+  }
+
+  /** Without VP9 L1T3 support a simulcast VP9 sender sends only its first (lowest) layer, so keep it on VP8. */
+  private excludeVP9IfUnsupported(transceiver: RTCRtpTransceiver) {
+    const preferences = simulcastCodecPreferences(
+      RTCRtpSender.getCapabilities?.('video'),
+      usesLegacyVP9Encodings(parsedUserAgent.getBrowser(), parsedUserAgent.getOS()),
+    );
+    if (!preferences) {
+      return;
+    }
+    if (!transceiver.setCodecPreferences) {
+      HMSLogger.w(this.TAG, 'VP9 simulcast unsupported and setCodecPreferences missing, VP9 stays offered');
+      return;
+    }
+    try {
+      transceiver.setCodecPreferences(preferences);
+    } catch (error) {
+      try {
+        transceiver.setCodecPreferences(commonCodecs(preferences, RTCRtpReceiver.getCapabilities?.('video')));
+      } catch (retryError) {
+        HMSLogger.w(this.TAG, 'setCodecPreferences failed while excluding VP9', error, retryError);
+        return;
+      }
+    }
+    HMSLogger.d(this.TAG, 'VP9 simulcast unsupported, excluded VP9 from simulcast transceiver');
   }
 
   replaceStreamTrack(track: MediaStreamTrack, withTrack: MediaStreamTrack) {

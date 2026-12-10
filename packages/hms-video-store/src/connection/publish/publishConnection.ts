@@ -1,4 +1,5 @@
 import { IPublishConnectionObserver } from './IPublishConnectionObserver';
+import { withVP9SimulcastMode } from './vp9Simulcast';
 import JsonRpcSignal from '../../signal/jsonrpc';
 import { API_DATA_CHANNEL } from '../../utils/constants';
 import HMSLogger from '../../utils/logger';
@@ -50,9 +51,37 @@ export default class HMSPublishConnection extends HMSConnection {
     };
   }
 
+  /** Every publish answer lands here; the VP9 step runs after the drain and never fails the negotiation. */
+  async setRemoteDescriptionAndDrainCandidates(description: RTCSessionDescriptionInit): Promise<void> {
+    await super.setRemoteDescriptionAndDrainCandidates(description);
+    await this.enableVP9Simulcast();
+  }
+
   close() {
     super.close();
     this.channel.close();
+  }
+
+  /** Runs after every answer: the codec is only known once negotiated, and new senders can appear. */
+  private async enableVP9Simulcast() {
+    let senders: RTCRtpSender[];
+    try {
+      senders = this.nativeConnection.getSenders();
+    } catch (error) {
+      HMSLogger.w(this.TAG, 'getSenders failed, VP9 simulcast not checked', error);
+      return;
+    }
+    for (const sender of senders) {
+      try {
+        const params = withVP9SimulcastMode(sender.getParameters());
+        if (params) {
+          await sender.setParameters(params);
+          HMSLogger.d(this.TAG, `VP9 simulcast enabled for track ${sender.track?.id}`);
+        }
+      } catch (error) {
+        HMSLogger.w(this.TAG, `enabling VP9 simulcast failed for track ${sender.track?.id}`, error);
+      }
+    }
   }
 
   initAfterJoin() {

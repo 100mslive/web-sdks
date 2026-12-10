@@ -1,0 +1,108 @@
+import {
+  commonCodecs,
+  simulcastCodecPreferences,
+  usesLegacyVP9Encodings,
+  VP9_SIMULCAST_SCALABILITY_MODE,
+  withVP9SimulcastMode,
+} from './vp9Simulcast';
+
+const params = (mimeType: string | undefined, encodings: Array<Record<string, unknown>>) =>
+  ({
+    transactionId: 't',
+    encodings,
+    codecs: mimeType ? [{ mimeType, clockRate: 90000, payloadType: 98 }] : [],
+    headerExtensions: [],
+    rtcp: {},
+  } as unknown as RTCRtpSendParameters);
+
+const modes = (p?: RTCRtpSendParameters) =>
+  p?.encodings.map(e => (e as RTCRtpEncodingParameters & { scalabilityMode?: string }).scalabilityMode);
+
+describe('withVP9SimulcastMode', () => {
+  it('sets L1T3 on every encoding of a VP9 simulcast sender', () => {
+    const out = withVP9SimulcastMode(params('video/VP9', [{ rid: 'q' }, { rid: 'f' }]));
+    expect(modes(out)).toEqual([VP9_SIMULCAST_SCALABILITY_MODE, VP9_SIMULCAST_SCALABILITY_MODE]);
+  });
+
+  it('fills an encoding that is missing a mode', () => {
+    const out = withVP9SimulcastMode(params('video/VP9', [{ rid: 'q', scalabilityMode: 'L1T3' }, { rid: 'f' }]));
+    expect(modes(out)).toEqual(['L1T3', 'L1T3']);
+  });
+
+  it.each([
+    ['VP8 simulcast', params('video/VP8', [{ rid: 'q' }, { rid: 'f' }])],
+    ['VP9 single encoding', params('video/VP9', [{}])],
+    ['no negotiated codec yet', params(undefined, [{ rid: 'q' }, { rid: 'f' }])],
+    [
+      'already set',
+      params('video/VP9', [
+        { rid: 'q', scalabilityMode: 'L1T3' },
+        { rid: 'f', scalabilityMode: 'L1T3' },
+      ]),
+    ],
+  ])('leaves %s unchanged', (_name, p) => {
+    expect(withVP9SimulcastMode(p)).toBeUndefined();
+  });
+});
+
+describe('simulcastCodecPreferences', () => {
+  const vp8 = { mimeType: 'video/VP8', clockRate: 90000 };
+  const vp9 = { mimeType: 'video/VP9', clockRate: 90000, sdpFmtpLine: 'profile-id=0' };
+  const caps = (...codecs: Array<Record<string, unknown>>) =>
+    ({ codecs, headerExtensions: [] } as unknown as RTCRtpCapabilities);
+
+  it('keeps VP9 when the browser can encode it as L1T3', () => {
+    expect(simulcastCodecPreferences(caps(vp8, { ...vp9, scalabilityModes: ['L1T1', 'L1T3'] }))).toBeUndefined();
+  });
+
+  it('keeps VP9 when the browser does not report scalability modes (Chrome)', () => {
+    expect(simulcastCodecPreferences(caps(vp8, vp9, { ...vp9, sdpFmtpLine: 'profile-id=2' }))).toBeUndefined();
+  });
+
+  it('drops every VP9 profile when the reported modes lack L1T3', () => {
+    const p0 = { ...vp9, scalabilityModes: ['L1T1'] };
+    const p2 = { ...vp9, sdpFmtpLine: 'profile-id=2', scalabilityModes: ['L1T1'] };
+    expect(simulcastCodecPreferences(caps(vp8, p0, p2))).toEqual([vp8]);
+  });
+
+  it('drops VP9 on browsers with legacy VP9 encodings', () => {
+    expect(simulcastCodecPreferences(caps(vp8, vp9), true)).toEqual([vp8]);
+  });
+
+  it('changes nothing without VP9 or capabilities', () => {
+    expect(simulcastCodecPreferences(caps(vp8))).toBeUndefined();
+    expect(simulcastCodecPreferences(null)).toBeUndefined();
+  });
+});
+
+describe('commonCodecs', () => {
+  it('keeps only codecs the receiver also has, matching fmtp', () => {
+    const vp8 = { mimeType: 'video/VP8', clockRate: 90000 };
+    const h264a = { mimeType: 'video/H264', clockRate: 90000, sdpFmtpLine: 'profile-level-id=42e01f' };
+    const h264hw = { mimeType: 'video/H264', clockRate: 90000, sdpFmtpLine: 'profile-level-id=640c34' };
+    const receiver = { codecs: [vp8, h264a], headerExtensions: [] } as unknown as RTCRtpCapabilities;
+    expect(commonCodecs([vp8, h264a, h264hw], receiver)).toEqual([vp8, h264a]);
+  });
+});
+
+describe('withVP9SimulcastMode copy', () => {
+  it('does not mutate the input', () => {
+    const input = params('video/VP9', [{ rid: 'q' }, { rid: 'f' }]);
+    withVP9SimulcastMode(input);
+    expect(modes(input)).toEqual([undefined, undefined]);
+  });
+});
+
+describe('usesLegacyVP9Encodings', () => {
+  it.each([
+    [{ name: 'Chrome', major: '112' }, undefined, true],
+    [{ name: 'Chrome', major: '113' }, undefined, false],
+    [{ name: 'Chrome', major: '158' }, { name: 'macOS' }, false],
+    [{ name: 'Safari', major: '18' }, undefined, true],
+    [{ name: 'Mobile Safari', major: '18' }, undefined, true],
+    [{ name: 'Chrome', major: '140' }, { name: 'iOS' }, true],
+    [{ name: 'Firefox', major: '140' }, undefined, false],
+  ])('%j on %j -> %s', (browser, os, expected) => {
+    expect(usesLegacyVP9Encodings(browser, os)).toBe(expected);
+  });
+});
