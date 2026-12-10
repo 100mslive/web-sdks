@@ -54,13 +54,14 @@ describe('simulcastCodecPreferences', () => {
     expect(simulcastCodecPreferences(caps(vp8, { ...vp9, scalabilityModes: ['L1T1', 'L1T3'] }))).toBeUndefined();
   });
 
-  it('drops VP9 when the browser has no L1T3 for it', () => {
-    expect(simulcastCodecPreferences(caps(vp8, vp9))).toEqual([vp8]);
+  it('keeps VP9 when the browser does not report scalability modes (Chrome)', () => {
+    expect(simulcastCodecPreferences(caps(vp8, vp9, { ...vp9, sdpFmtpLine: 'profile-id=2' }))).toBeUndefined();
   });
 
-  it('drops every VP9 profile', () => {
-    const vp9p2 = { ...vp9, sdpFmtpLine: 'profile-id=2' };
-    expect(simulcastCodecPreferences(caps(vp8, vp9, vp9p2))).toEqual([vp8]);
+  it('drops every VP9 profile when the reported modes lack L1T3', () => {
+    const p0 = { ...vp9, scalabilityModes: ['L1T1'] };
+    const p2 = { ...vp9, sdpFmtpLine: 'profile-id=2', scalabilityModes: ['L1T1'] };
+    expect(simulcastCodecPreferences(caps(vp8, p0, p2))).toEqual([vp8]);
   });
 
   it('changes nothing without VP9 or capabilities', () => {

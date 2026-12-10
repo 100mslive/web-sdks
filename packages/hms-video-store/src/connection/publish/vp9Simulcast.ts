@@ -29,20 +29,19 @@ type CodecWithScalability = RTCRtpCodecCapability & { scalabilityModes?: string[
 const isVP9 = (codec: RTCRtpCodecCapability) => codec.mimeType.toLowerCase() === 'video/vp9';
 
 /**
- * Codec preferences for a simulcast video transceiver: undefined when the browser can encode VP9
- * simulcast (L1T3), otherwise every sender codec except VP9 so the offer falls back to VP8.
+ * Codec preferences for a simulcast video transceiver: every sender codec except VP9 when the
+ * browser reports VP9 scalability modes without L1T3, otherwise undefined (no change). Chrome
+ * doesn't report scalabilityModes in capabilities, so absence means unknown, not unsupported.
  */
 export function simulcastCodecPreferences(
   capabilities: RTCRtpCapabilities | null | undefined,
 ): RTCRtpCodecCapability[] | undefined {
-  const codecs = capabilities?.codecs;
-  if (!codecs?.some(isVP9)) {
+  const codecs = capabilities?.codecs || [];
+  const vp9Modes = codecs.filter(isVP9).map(codec => (codec as CodecWithScalability).scalabilityModes);
+  if (!vp9Modes.length || vp9Modes.some(modes => !modes || modes.includes(VP9_SIMULCAST_SCALABILITY_MODE))) {
     return undefined;
   }
-  const supported = codecs.some(
-    codec => isVP9(codec) && (codec as CodecWithScalability).scalabilityModes?.includes(VP9_SIMULCAST_SCALABILITY_MODE),
-  );
-  return supported ? undefined : codecs.filter(codec => !isVP9(codec));
+  return codecs.filter(codec => !isVP9(codec));
 }
 
 const sameCodec = (a: RTCRtpCodecCapability, b: RTCRtpCodecCapability) =>
