@@ -1,6 +1,8 @@
 import { IPublishConnectionObserver } from './IPublishConnectionObserver';
 import HMSPublishConnection from './publishConnection';
+import { VP9TrackBitrate } from './vp9Simulcast';
 import { SimulcastLayer } from '../../interfaces/simulcast-layers';
+import { HMSLocalTrack } from '../../media/tracks';
 import JsonRpcSignal from '../../signal/jsonrpc';
 
 type Encoding = RTCRtpEncodingParameters & { scalabilityMode?: string };
@@ -27,12 +29,13 @@ const native = {
   return native;
 };
 
-const connect = (layers: SimulcastLayer[] = []) =>
+const connect = (layers: SimulcastLayer[] = [], tracks: Record<string, VP9TrackBitrate> = {}) =>
   new HMSPublishConnection(
     { trickle: jest.fn() } as unknown as JsonRpcSignal,
     {},
     {} as unknown as IPublishConnectionObserver,
     () => layers,
+    id => tracks[id],
   );
 
 describe('HMSPublishConnection VP9 simulcast', () => {
@@ -92,5 +95,34 @@ describe('HMSPublishConnection VP9 simulcast', () => {
       connect().setRemoteDescriptionAndDrainCandidates({ type: 'answer', sdp: '' }),
     ).resolves.toBeUndefined();
     expect(good.setParameters).toHaveBeenCalled();
+  });
+
+  it('scales a non-simulcast VP9 sender by its source factor in one call', async () => {
+    const camera = sender('video/VP9', [{ maxBitrate: 700_000 }]);
+    const vp8 = sender('video/VP8', [{ maxBitrate: 700_000 }]);
+    vp8.track.id = 'vp8';
+    getSenders = jest.fn(() => [camera, vp8]);
+    const tracks = {
+      'video/VP9': { maxBitrate: 700, vp9BitrateFactor: 0.7 },
+      vp8: { maxBitrate: 700, vp9BitrateFactor: 0.7 },
+    };
+    await connect([], tracks).setRemoteDescriptionAndDrainCandidates({ type: 'answer', sdp: '' });
+    expect(camera.setParameters).toHaveBeenCalledTimes(1);
+    expect(camera.setParameters).toHaveBeenCalledWith(
+      expect.objectContaining({ encodings: [{ maxBitrate: 490_000 }] }),
+    );
+    expect(vp8.setParameters).not.toHaveBeenCalled();
+  });
+
+  it('keeps the VP9 factor when track settings change after negotiation', async () => {
+    const camera = sender('video/VP9', [{ maxBitrate: 490_000 }]);
+    getSenders = jest.fn(() => [camera]);
+    const track = { trackId: 't', settings: { maxBitrate: 800 }, getTrackIDBeingSent: () => 'video/VP9' };
+    await connect([], { 'video/VP9': { maxBitrate: 800, vp9BitrateFactor: 0.7 } }).setMaxBitrateAndFramerate(
+      track as unknown as HMSLocalTrack,
+    );
+    expect(camera.setParameters).toHaveBeenCalledWith(
+      expect.objectContaining({ encodings: [{ maxBitrate: 560_000 }] }),
+    );
   });
 });

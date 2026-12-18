@@ -1,10 +1,13 @@
 import {
   commonCodecs,
   simulcastCodecPreferences,
+  singleEncodingMaxBitrate,
   usesLegacyVP9Encodings,
   VP9_SIMULCAST_SCALABILITY_MODE,
+  vp9SimulcastParams,
   withVP9Bitrates,
   withVP9SimulcastMode,
+  withVP9SingleBitrate,
 } from './vp9Simulcast';
 import { SimulcastLayer } from '../../interfaces/simulcast-layers';
 
@@ -149,5 +152,42 @@ describe('withVP9Bitrates', () => {
       { rid: 'f', maxBitrate: 700_000 },
     ]);
     expect(withVP9Bitrates(p, layers as SimulcastLayer[])).toBeUndefined();
+  });
+});
+
+describe('withVP9SingleBitrate', () => {
+  const track = { maxBitrate: 700, vp9BitrateFactor: 0.7 };
+
+  it('scales a single VP9 encoding from the track cap', () => {
+    const out = withVP9SingleBitrate(params('video/VP9', [{ maxBitrate: 700_000 }]), track);
+    expect(out?.encodings).toEqual([{ maxBitrate: 490_000 }]);
+  });
+
+  it('does not compound the factor on a repeated answer', () => {
+    expect(withVP9SingleBitrate(params('video/VP9', [{ maxBitrate: 490_000 }]), track)).toBeUndefined();
+  });
+
+  it.each([
+    ['VP8 sender', params('video/VP8', [{ maxBitrate: 700_000 }]), track],
+    ['simulcast sender', params('video/VP9', [{ rid: 'q' }, { rid: 'f' }]), track],
+    ['no factor', params('video/VP9', [{ maxBitrate: 700_000 }]), { maxBitrate: 700 }],
+    ['factor above one', params('video/VP9', [{ maxBitrate: 700_000 }]), { maxBitrate: 700, vp9BitrateFactor: 1.5 }],
+    ['unknown track', params('video/VP9', [{ maxBitrate: 700_000 }]), undefined],
+  ])('leaves %s unchanged', (_, p, t) => {
+    expect(withVP9SingleBitrate(p, t)).toBeUndefined();
+  });
+
+  it('routes single encodings through vp9SimulcastParams', () => {
+    const out = vp9SimulcastParams(params('video/VP9', [{ maxBitrate: 700_000 }]), [], track);
+    expect(out?.encodings).toEqual([{ maxBitrate: 490_000 }]);
+  });
+});
+
+describe('singleEncodingMaxBitrate', () => {
+  it('scales only VP9 with a valid factor', () => {
+    expect(singleEncodingMaxBitrate(params('video/VP9', [{}]), 700, 0.7)).toBe(490_000);
+    expect(singleEncodingMaxBitrate(params('video/VP8', [{}]), 700, 0.7)).toBe(700_000);
+    expect(singleEncodingMaxBitrate(params('video/VP9', [{}]), 700, 0)).toBe(700_000);
+    expect(singleEncodingMaxBitrate(params(undefined, [{}]), 700, 0.7)).toBe(700_000);
   });
 });

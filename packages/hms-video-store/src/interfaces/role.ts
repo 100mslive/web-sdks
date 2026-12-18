@@ -40,6 +40,8 @@ export interface PublishParams {
     frameRate: number;
     width: number;
     height: number;
+    /** Scales bitRate when the track is sent as VP9 without simulcast; (0, 1], unset means unscaled. */
+    vp9BitrateFactor?: number;
   };
   screen: {
     bitRate: number;
@@ -47,6 +49,8 @@ export interface PublishParams {
     frameRate: number;
     width: number;
     height: number;
+    /** Scales bitRate when the track is sent as VP9 without simulcast; (0, 1], unset means unscaled. */
+    vp9BitrateFactor?: number;
   };
   allowed: string[];
   simulcast?: {

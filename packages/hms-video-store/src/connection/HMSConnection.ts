@@ -224,6 +224,11 @@ export default abstract class HMSConnection {
     }
   }
 
+  /** maxBitrate (bps) for a single-encoding sender; the publish connection applies the VP9 factor. */
+  protected singleEncodingMaxBitrate(_params: RTCRtpSendParameters, _trackIdBeingSent: string, kbps: number): number {
+    return kbps * 1000;
+  }
+
   // eslint-disable-next-line
   async setMaxBitrateAndFramerate(
     track: HMSLocalTrack,
@@ -238,7 +243,11 @@ export default abstract class HMSConnection {
       // modify only for non-simulcast encodings
       if (params.encodings.length === 1) {
         if (maxBitrate) {
-          params.encodings[0].maxBitrate = maxBitrate * 1000;
+          params.encodings[0].maxBitrate = this.singleEncodingMaxBitrate(
+            params,
+            track.getTrackIDBeingSent(),
+            maxBitrate,
+          );
         }
         if (maxFramerate) {
           // @ts-ignore

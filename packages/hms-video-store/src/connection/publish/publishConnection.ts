@@ -1,5 +1,5 @@
 import { IPublishConnectionObserver } from './IPublishConnectionObserver';
-import { vp9SimulcastParams } from './vp9Simulcast';
+import { singleEncodingMaxBitrate, vp9SimulcastParams, VP9TrackBitrate } from './vp9Simulcast';
 import { SimulcastLayer } from '../../interfaces/simulcast-layers';
 import JsonRpcSignal from '../../signal/jsonrpc';
 import { API_DATA_CHANNEL } from '../../utils/constants';
@@ -13,16 +13,19 @@ export default class HMSPublishConnection extends HMSConnection {
   readonly nativeConnection: RTCPeerConnection;
   readonly channel: RTCDataChannel;
   private readonly getVideoLayers: () => SimulcastLayer[];
+  private readonly getVP9TrackBitrate: (nativeTrackId: string) => VP9TrackBitrate | undefined;
 
   constructor(
     signal: JsonRpcSignal,
     config: RTCConfiguration,
     observer: IPublishConnectionObserver,
     getVideoLayers: () => SimulcastLayer[] = () => [],
+    getVP9TrackBitrate: (nativeTrackId: string) => VP9TrackBitrate | undefined = () => undefined,
   ) {
     super(HMSConnectionRole.Publish, signal);
     this.observer = observer;
     this.getVideoLayers = getVideoLayers;
+    this.getVP9TrackBitrate = getVP9TrackBitrate;
 
     this.nativeConnection = new RTCPeerConnection(config);
     this.channel = this.nativeConnection.createDataChannel(API_DATA_CHANNEL, {
@@ -70,6 +73,11 @@ export default class HMSPublishConnection extends HMSConnection {
     this.channel.close();
   }
 
+  /** Keeps the VP9 factor when track settings change after negotiation. */
+  protected singleEncodingMaxBitrate(params: RTCRtpSendParameters, trackIdBeingSent: string, kbps: number): number {
+    return singleEncodingMaxBitrate(params, kbps, this.getVP9TrackBitrate(trackIdBeingSent)?.vp9BitrateFactor);
+  }
+
   /** Runs after every answer: the codec is only known once negotiated, and new senders can appear. */
   private async enableVP9Simulcast() {
     let senders: RTCRtpSender[];
@@ -81,7 +89,8 @@ export default class HMSPublishConnection extends HMSConnection {
     }
     for (const sender of senders) {
       try {
-        const params = vp9SimulcastParams(sender.getParameters(), this.getVideoLayers());
+        const track = sender.track ? this.getVP9TrackBitrate(sender.track.id) : undefined;
+        const params = vp9SimulcastParams(sender.getParameters(), this.getVideoLayers(), track);
         if (params) {
           await sender.setParameters(params);
           HMSLogger.d(this.TAG, `VP9 simulcast enabled for track ${sender.track?.id}`);
