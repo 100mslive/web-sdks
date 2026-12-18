@@ -10,6 +10,8 @@ export interface SimulcastLayer {
   scaleResolutionDownBy: number;
   maxBitrate: number;
   maxFramerate: number;
+  /** Scales maxBitrate when this layer is sent as VP9; unset means unscaled. */
+  vp9BitrateFactor?: number;
 }
 
 export interface SimulcastResolution {

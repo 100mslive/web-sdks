@@ -1,4 +1,16 @@
+import { SimulcastLayer } from '../../interfaces/simulcast-layers';
+
 type EncodingWithScalability = RTCRtpEncodingParameters & { scalabilityMode?: string };
+
+const isVP9Sender = (params: RTCRtpSendParameters) => params.codecs?.[0]?.mimeType?.toLowerCase() === 'video/vp9';
+
+const isValidFactor = (factor?: number): factor is number => !!factor && factor > 0 && factor <= 1;
+
+/** A non-simulcast track's bitrate cap (kbps) and the VP9 factor for its source (video or screen). */
+export interface VP9TrackBitrate {
+  maxBitrate?: number;
+  vp9BitrateFactor?: number;
+}
 
 export const VP9_SIMULCAST_SCALABILITY_MODE = 'L1T3';
 
@@ -12,7 +24,7 @@ export function withVP9SimulcastMode(params: RTCRtpSendParameters): RTCRtpSendPa
   if (!encodings || encodings.length < 2) {
     return undefined;
   }
-  if (params.codecs?.[0]?.mimeType?.toLowerCase() !== 'video/vp9') {
+  if (!isVP9Sender(params)) {
     return undefined;
   }
   if (encodings.every(encoding => encoding.scalabilityMode)) {
@@ -22,6 +34,75 @@ export function withVP9SimulcastMode(params: RTCRtpSendParameters): RTCRtpSendPa
     ...params,
     encodings: encodings.map(encoding => ({ ...encoding, scalabilityMode: VP9_SIMULCAST_SCALABILITY_MODE })),
   };
+}
+
+/**
+ * Returns a copy of params with each VP9 simulcast encoding's maxBitrate set to its layer's
+ * maxBitrate (bps) times vp9BitrateFactor, or undefined when nothing changes. Computed from
+ * the layer, not the current value, so repeated answers don't compound the factor.
+ */
+export function withVP9Bitrates(
+  params: RTCRtpSendParameters,
+  layers: SimulcastLayer[],
+): RTCRtpSendParameters | undefined {
+  if (!params.encodings || params.encodings.length < 2 || !isVP9Sender(params)) {
+    return undefined;
+  }
+  let changed = false;
+  const encodings = params.encodings.map(encoding => {
+    const layer = layers.find(l => l.rid === encoding.rid);
+    const factor = layer?.vp9BitrateFactor;
+    if (!layer || !factor || factor <= 0 || factor > 1) {
+      return encoding;
+    }
+    const maxBitrate = Math.round(layer.maxBitrate * factor);
+    if (encoding.maxBitrate === maxBitrate) {
+      return encoding;
+    }
+    changed = true;
+    return { ...encoding, maxBitrate };
+  });
+  return changed ? { ...params, encodings } : undefined;
+}
+
+/** maxBitrate (bps) for a single-encoding sender: kbps scaled by the factor when the sender is VP9. */
+export function singleEncodingMaxBitrate(params: RTCRtpSendParameters, kbps: number, factor?: number): number {
+  return isVP9Sender(params) && isValidFactor(factor) ? Math.round(kbps * 1000 * factor) : kbps * 1000;
+}
+
+/**
+ * Returns a copy of params with a single VP9 encoding's maxBitrate set to the track's cap times
+ * its vp9BitrateFactor, or undefined when nothing changes. Computed from the cap, not the
+ * current value, so repeated answers don't compound the factor.
+ */
+export function withVP9SingleBitrate(
+  params: RTCRtpSendParameters,
+  track?: VP9TrackBitrate,
+): RTCRtpSendParameters | undefined {
+  if (params.encodings?.length !== 1 || !track?.maxBitrate || !isValidFactor(track.vp9BitrateFactor)) {
+    return undefined;
+  }
+  const maxBitrate = singleEncodingMaxBitrate(params, track.maxBitrate, track.vp9BitrateFactor);
+  if (!isVP9Sender(params) || params.encodings[0].maxBitrate === maxBitrate) {
+    return undefined;
+  }
+  return { ...params, encodings: [{ ...params.encodings[0], maxBitrate }] };
+}
+
+/**
+ * VP9 params for a sender in one copy, or undefined when unchanged: L1T3 and per-layer bitrates
+ * for simulcast, the scaled track bitrate for a single encoding.
+ */
+export function vp9SimulcastParams(
+  params: RTCRtpSendParameters,
+  layers: SimulcastLayer[],
+  track?: VP9TrackBitrate,
+): RTCRtpSendParameters | undefined {
+  if (params.encodings?.length === 1) {
+    return withVP9SingleBitrate(params, track);
+  }
+  const withMode = withVP9SimulcastMode(params);
+  return withVP9Bitrates(withMode || params, layers) || withMode;
 }
 
 type CodecWithScalability = RTCRtpCodecCapability & { scalabilityModes?: string[] };
