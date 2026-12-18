@@ -1,4 +1,8 @@
+import { SimulcastLayer } from '../../interfaces/simulcast-layers';
+
 type EncodingWithScalability = RTCRtpEncodingParameters & { scalabilityMode?: string };
+
+const isVP9Sender = (params: RTCRtpSendParameters) => params.codecs?.[0]?.mimeType?.toLowerCase() === 'video/vp9';
 
 export const VP9_SIMULCAST_SCALABILITY_MODE = 'L1T3';
 
@@ -12,7 +16,7 @@ export function withVP9SimulcastMode(params: RTCRtpSendParameters): RTCRtpSendPa
   if (!encodings || encodings.length < 2) {
     return undefined;
   }
-  if (params.codecs?.[0]?.mimeType?.toLowerCase() !== 'video/vp9') {
+  if (!isVP9Sender(params)) {
     return undefined;
   }
   if (encodings.every(encoding => encoding.scalabilityMode)) {
@@ -22,6 +26,44 @@ export function withVP9SimulcastMode(params: RTCRtpSendParameters): RTCRtpSendPa
     ...params,
     encodings: encodings.map(encoding => ({ ...encoding, scalabilityMode: VP9_SIMULCAST_SCALABILITY_MODE })),
   };
+}
+
+/**
+ * Returns a copy of params with each VP9 simulcast encoding's maxBitrate set to its layer's
+ * maxBitrate (bps) times vp9BitrateFactor, or undefined when nothing changes. Computed from
+ * the layer, not the current value, so repeated answers don't compound the factor.
+ */
+export function withVP9Bitrates(
+  params: RTCRtpSendParameters,
+  layers: SimulcastLayer[],
+): RTCRtpSendParameters | undefined {
+  if (!params.encodings || params.encodings.length < 2 || !isVP9Sender(params)) {
+    return undefined;
+  }
+  let changed = false;
+  const encodings = params.encodings.map(encoding => {
+    const layer = layers.find(l => l.rid === encoding.rid);
+    const factor = layer?.vp9BitrateFactor;
+    if (!layer || !factor || factor <= 0 || factor > 1) {
+      return encoding;
+    }
+    const maxBitrate = Math.round(layer.maxBitrate * factor);
+    if (encoding.maxBitrate === maxBitrate) {
+      return encoding;
+    }
+    changed = true;
+    return { ...encoding, maxBitrate };
+  });
+  return changed ? { ...params, encodings } : undefined;
+}
+
+/** L1T3 and the scaled bitrates for a VP9 simulcast sender in one params copy, or undefined when unchanged. */
+export function vp9SimulcastParams(
+  params: RTCRtpSendParameters,
+  layers: SimulcastLayer[],
+): RTCRtpSendParameters | undefined {
+  const withMode = withVP9SimulcastMode(params);
+  return withVP9Bitrates(withMode || params, layers) || withMode;
 }
 
 type CodecWithScalability = RTCRtpCodecCapability & { scalabilityModes?: string[] };

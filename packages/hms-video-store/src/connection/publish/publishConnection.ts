@@ -1,5 +1,6 @@
 import { IPublishConnectionObserver } from './IPublishConnectionObserver';
-import { withVP9SimulcastMode } from './vp9Simulcast';
+import { vp9SimulcastParams } from './vp9Simulcast';
+import { SimulcastLayer } from '../../interfaces/simulcast-layers';
 import JsonRpcSignal from '../../signal/jsonrpc';
 import { API_DATA_CHANNEL } from '../../utils/constants';
 import HMSLogger from '../../utils/logger';
@@ -11,10 +12,17 @@ export default class HMSPublishConnection extends HMSConnection {
   protected readonly observer: IPublishConnectionObserver;
   readonly nativeConnection: RTCPeerConnection;
   readonly channel: RTCDataChannel;
+  private readonly getVideoLayers: () => SimulcastLayer[];
 
-  constructor(signal: JsonRpcSignal, config: RTCConfiguration, observer: IPublishConnectionObserver) {
+  constructor(
+    signal: JsonRpcSignal,
+    config: RTCConfiguration,
+    observer: IPublishConnectionObserver,
+    getVideoLayers: () => SimulcastLayer[] = () => [],
+  ) {
     super(HMSConnectionRole.Publish, signal);
     this.observer = observer;
+    this.getVideoLayers = getVideoLayers;
 
     this.nativeConnection = new RTCPeerConnection(config);
     this.channel = this.nativeConnection.createDataChannel(API_DATA_CHANNEL, {
@@ -73,7 +81,7 @@ export default class HMSPublishConnection extends HMSConnection {
     }
     for (const sender of senders) {
       try {
-        const params = withVP9SimulcastMode(sender.getParameters());
+        const params = vp9SimulcastParams(sender.getParameters(), this.getVideoLayers());
         if (params) {
           await sender.setParameters(params);
           HMSLogger.d(this.TAG, `VP9 simulcast enabled for track ${sender.track?.id}`);

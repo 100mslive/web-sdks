@@ -1022,6 +1022,7 @@ export default class HMSTransport {
           this.signal,
           this.initConfig.rtcConfiguration,
           publishConnectionObserver,
+          () => this.store.getSimulcastLayers('regular'),
         );
       }
 

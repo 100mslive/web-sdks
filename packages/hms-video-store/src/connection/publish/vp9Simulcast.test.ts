@@ -3,8 +3,10 @@ import {
   simulcastCodecPreferences,
   usesLegacyVP9Encodings,
   VP9_SIMULCAST_SCALABILITY_MODE,
+  withVP9Bitrates,
   withVP9SimulcastMode,
 } from './vp9Simulcast';
+import { SimulcastLayer } from '../../interfaces/simulcast-layers';
 
 const params = (mimeType: string | undefined, encodings: Array<Record<string, unknown>>) =>
   ({
@@ -104,5 +106,48 @@ describe('usesLegacyVP9Encodings', () => {
     [{ name: 'Firefox', major: '140' }, undefined, false],
   ])('%j on %j -> %s', (browser, os, expected) => {
     expect(usesLegacyVP9Encodings(browser, os)).toBe(expected);
+  });
+});
+
+describe('withVP9Bitrates', () => {
+  const layer = (rid: string, maxBitrate: number, vp9BitrateFactor?: number): SimulcastLayer => ({
+    rid,
+    scaleResolutionDownBy: rid === 'f' ? 1 : 4,
+    maxBitrate,
+    maxFramerate: 30,
+    vp9BitrateFactor,
+  });
+  const bitrates = (p?: RTCRtpSendParameters) => p?.encodings.map(e => e.maxBitrate);
+
+  it('scales each VP9 encoding from its layer', () => {
+    const layers = [layer('q', 100_000, 0.7), layer('f', 700_000, 0.5)];
+    const out = withVP9Bitrates(
+      params('video/VP9', [
+        { rid: 'q', maxBitrate: 100_000 },
+        { rid: 'f', maxBitrate: 700_000 },
+      ]),
+      layers,
+    );
+    expect(bitrates(out)).toEqual([70_000, 350_000]);
+  });
+
+  it('does not compound on a repeated answer', () => {
+    const layers = [layer('q', 100_000, 0.7), layer('f', 700_000)];
+    const once = withVP9Bitrates(params('video/VP9', [{ rid: 'q', maxBitrate: 100_000 }, { rid: 'f' }]), layers);
+    expect(once).toBeDefined();
+    expect(withVP9Bitrates(once!, layers)).toBeUndefined();
+  });
+
+  it.each([
+    ['VP8', 'video/VP8', [layer('q', 100_000, 0.7), layer('f', 700_000)]],
+    ['no factor', 'video/VP9', [layer('q', 100_000), layer('f', 700_000)]],
+    ['factor out of range', 'video/VP9', [layer('q', 100_000, 1.5), layer('f', 700_000, 0)]],
+    ['no layers', 'video/VP9', []],
+  ])('leaves %s unchanged', (_name, mime, layers) => {
+    const p = params(mime as string, [
+      { rid: 'q', maxBitrate: 100_000 },
+      { rid: 'f', maxBitrate: 700_000 },
+    ]);
+    expect(withVP9Bitrates(p, layers as SimulcastLayer[])).toBeUndefined();
   });
 });

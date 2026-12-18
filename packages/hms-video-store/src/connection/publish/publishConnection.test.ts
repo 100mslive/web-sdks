@@ -1,5 +1,6 @@
 import { IPublishConnectionObserver } from './IPublishConnectionObserver';
 import HMSPublishConnection from './publishConnection';
+import { SimulcastLayer } from '../../interfaces/simulcast-layers';
 import JsonRpcSignal from '../../signal/jsonrpc';
 
 type Encoding = RTCRtpEncodingParameters & { scalabilityMode?: string };
@@ -26,11 +27,12 @@ const native = {
   return native;
 };
 
-const connect = () =>
+const connect = (layers: SimulcastLayer[] = []) =>
   new HMSPublishConnection(
     { trickle: jest.fn() } as unknown as JsonRpcSignal,
     {},
     {} as unknown as IPublishConnectionObserver,
+    () => layers,
   );
 
 describe('HMSPublishConnection VP9 simulcast', () => {
@@ -48,6 +50,28 @@ describe('HMSPublishConnection VP9 simulcast', () => {
       }),
     );
     expect(vp8.setParameters).not.toHaveBeenCalled();
+  });
+
+  it('sets L1T3 and the scaled bitrate in one call', async () => {
+    const vp9 = sender('video/VP9', [
+      { rid: 'q', maxBitrate: 100_000 },
+      { rid: 'f', maxBitrate: 700_000 },
+    ]);
+    getSenders = jest.fn(() => [vp9]);
+    const layers = [
+      { rid: 'q', scaleResolutionDownBy: 4, maxBitrate: 100_000, maxFramerate: 30, vp9BitrateFactor: 0.7 },
+      { rid: 'f', scaleResolutionDownBy: 1, maxBitrate: 700_000, maxFramerate: 30 },
+    ];
+    await connect(layers).setRemoteDescriptionAndDrainCandidates({ type: 'answer', sdp: '' });
+    expect(vp9.setParameters).toHaveBeenCalledTimes(1);
+    expect(vp9.setParameters).toHaveBeenCalledWith(
+      expect.objectContaining({
+        encodings: [
+          { rid: 'q', maxBitrate: 70_000, scalabilityMode: 'L1T3' },
+          { rid: 'f', maxBitrate: 700_000, scalabilityMode: 'L1T3' },
+        ],
+      }),
+    );
   });
 
   it('does not fail the negotiation when getSenders throws', async () => {
