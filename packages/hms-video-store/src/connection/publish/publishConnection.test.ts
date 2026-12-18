@@ -55,6 +55,39 @@ describe('HMSPublishConnection VP9 simulcast', () => {
     expect(vp8.setParameters).not.toHaveBeenCalled();
   });
 
+  it('uses the scalability mode the SFU sent in the answer', async () => {
+    const vp9 = sender('video/VP9', [{ rid: 'q' }, { rid: 'f' }]);
+    getSenders = jest.fn(() => [vp9]);
+    const sdp = 'v=0\r\ns=-\r\nt=0 0\r\na=x-hms-vp9-scalability-mode:L1T1\r\nm=video 9 UDP/TLS/RTP/SAVPF 98\r\n';
+    await connect().setRemoteDescriptionAndDrainCandidates({ type: 'answer', sdp });
+    expect(vp9.setParameters).toHaveBeenCalledWith(
+      expect.objectContaining({
+        encodings: [
+          { rid: 'q', scalabilityMode: 'L1T1' },
+          { rid: 'f', scalabilityMode: 'L1T1' },
+        ],
+      }),
+    );
+  });
+
+  it('switches senders already on another mode to the answered one', async () => {
+    const vp9 = sender('video/VP9', [
+      { rid: 'q', scalabilityMode: 'L1T3' },
+      { rid: 'f', scalabilityMode: 'L1T3' },
+    ]);
+    getSenders = jest.fn(() => [vp9]);
+    const sdp = 't=0 0\r\na=x-hms-vp9-scalability-mode:L1T2\r\n';
+    await connect().setRemoteDescriptionAndDrainCandidates({ type: 'answer', sdp });
+    expect(vp9.setParameters).toHaveBeenCalledWith(
+      expect.objectContaining({
+        encodings: [
+          { rid: 'q', scalabilityMode: 'L1T2' },
+          { rid: 'f', scalabilityMode: 'L1T2' },
+        ],
+      }),
+    );
+  });
+
   it('sets L1T3 and the scaled bitrate in one call', async () => {
     const vp9 = sender('video/VP9', [
       { rid: 'q', maxBitrate: 100_000 },

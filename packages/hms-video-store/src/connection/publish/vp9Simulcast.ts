@@ -14,12 +14,27 @@ export interface VP9TrackBitrate {
 
 export const VP9_SIMULCAST_SCALABILITY_MODE = 'L1T3';
 
+const VP9_SIMULCAST_MODES = ['L1T1', 'L1T2', 'L1T3'];
+const VP9_MODE_ATTRIBUTE = /^a=x-hms-vp9-scalability-mode:(\S+)\s*$/m;
+
+/**
+ * The VP9 simulcast mode the SFU sent in the answer, or L1T3 when it sent none (older SFU) or one a
+ * simulcast encoding can't carry. Read from the raw SDP: browsers drop unknown attributes.
+ */
+export function vp9ScalabilityModeFromAnswer(sdp?: string): string {
+  const mode = sdp?.match(VP9_MODE_ATTRIBUTE)?.[1];
+  return mode && VP9_SIMULCAST_MODES.includes(mode) ? mode : VP9_SIMULCAST_SCALABILITY_MODE;
+}
+
 /**
  * Chrome encodes multi-encoding VP9 without a scalabilityMode as one stream on encodings[0],
- * which is our lowest layer. Returns a copy of params with L1T3 on every encoding when that
+ * which is our lowest layer. Returns a copy of params with mode on every encoding when that
  * applies, so each rid becomes its own simulcast stream; otherwise undefined.
  */
-export function withVP9SimulcastMode(params: RTCRtpSendParameters): RTCRtpSendParameters | undefined {
+export function withVP9SimulcastMode(
+  params: RTCRtpSendParameters,
+  mode = VP9_SIMULCAST_SCALABILITY_MODE,
+): RTCRtpSendParameters | undefined {
   const encodings = params.encodings as EncodingWithScalability[] | undefined;
   if (!encodings || encodings.length < 2) {
     return undefined;
@@ -27,12 +42,12 @@ export function withVP9SimulcastMode(params: RTCRtpSendParameters): RTCRtpSendPa
   if (!isVP9Sender(params)) {
     return undefined;
   }
-  if (encodings.every(encoding => encoding.scalabilityMode)) {
+  if (encodings.every(encoding => encoding.scalabilityMode === mode)) {
     return undefined;
   }
   return {
     ...params,
-    encodings: encodings.map(encoding => ({ ...encoding, scalabilityMode: VP9_SIMULCAST_SCALABILITY_MODE })),
+    encodings: encodings.map(encoding => ({ ...encoding, scalabilityMode: mode })),
   };
 }
 
@@ -90,18 +105,19 @@ export function withVP9SingleBitrate(
 }
 
 /**
- * VP9 params for a sender in one copy, or undefined when unchanged: L1T3 and per-layer bitrates
+ * VP9 params for a sender in one copy, or undefined when unchanged: the mode and per-layer bitrates
  * for simulcast, the scaled track bitrate for a single encoding.
  */
 export function vp9SimulcastParams(
   params: RTCRtpSendParameters,
   layers: SimulcastLayer[],
   track?: VP9TrackBitrate,
+  mode = VP9_SIMULCAST_SCALABILITY_MODE,
 ): RTCRtpSendParameters | undefined {
   if (params.encodings?.length === 1) {
     return withVP9SingleBitrate(params, track);
   }
-  const withMode = withVP9SimulcastMode(params);
+  const withMode = withVP9SimulcastMode(params, mode);
   return withVP9Bitrates(withMode || params, layers) || withMode;
 }
 
