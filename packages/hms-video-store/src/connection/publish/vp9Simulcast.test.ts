@@ -4,6 +4,7 @@ import {
   singleEncodingMaxBitrate,
   usesLegacyVP9Encodings,
   VP9_SIMULCAST_SCALABILITY_MODE,
+  vp9ScalabilityModeFromAnswer,
   vp9SimulcastParams,
   withVP9Bitrates,
   withVP9SimulcastMode,
@@ -189,5 +190,26 @@ describe('singleEncodingMaxBitrate', () => {
     expect(singleEncodingMaxBitrate(params('video/VP8', [{}]), 700, 0.7)).toBe(700_000);
     expect(singleEncodingMaxBitrate(params('video/VP9', [{}]), 700, 0)).toBe(700_000);
     expect(singleEncodingMaxBitrate(params(undefined, [{}]), 700, 0.7)).toBe(700_000);
+  });
+});
+
+describe('vp9ScalabilityModeFromAnswer', () => {
+  const answer = (line: string) => `v=0\r\ns=-\r\nt=0 0\r\n${line}m=video 9 UDP/TLS/RTP/SAVPF 98\r\n`;
+
+  it.each([
+    ['L1T1', answer('a=x-hms-vp9-scalability-mode:L1T1\r\n')],
+    ['L1T2', answer('a=x-hms-vp9-scalability-mode:L1T2\r\n')],
+    ['L1T3', answer('a=x-hms-vp9-scalability-mode:L1T3\r\n')],
+  ])('reads %s from the answer', (mode, sdp) => {
+    expect(vp9ScalabilityModeFromAnswer(sdp)).toBe(mode);
+  });
+
+  it.each([
+    ['no attribute (older SFU)', answer('')],
+    ['a spatial mode a simulcast encoding cannot carry', answer('a=x-hms-vp9-scalability-mode:L3T3_KEY\r\n')],
+    ['an unknown value', answer('a=x-hms-vp9-scalability-mode:bogus\r\n')],
+    ['no sdp', undefined],
+  ])('falls back to L1T3 for %s', (_, sdp) => {
+    expect(vp9ScalabilityModeFromAnswer(sdp)).toBe(VP9_SIMULCAST_SCALABILITY_MODE);
   });
 });
