@@ -1,5 +1,5 @@
 import React, { Fragment, useCallback, useEffect, useState } from 'react';
-import { HMSKrispPlugin } from '@100mslive/hms-noise-cancellation';
+import type { HMSKrispPlugin } from '@100mslive/hms-noise-cancellation';
 import {
   DeviceType,
   HMSRoomState,
@@ -48,7 +48,31 @@ import { useIsNoiseCancellationEnabled, useSetNoiseCancellation } from './AppDat
 import { useAudioOutputTest } from './hooks/useAudioOutputTest';
 import { isAndroid, isIOS, isMacOS, TEST_AUDIO_URL } from '../common/constants';
 
-const krispPlugin = new HMSKrispPlugin();
+// Krisp is ~5MB; load it only for a peer that publishes audio in an NC-enabled room.
+const KRISP_PLUGIN_NAME = 'HMSKrispPlugin';
+let krispPlugin: HMSKrispPlugin | undefined;
+let krispLoading: Promise<HMSKrispPlugin> | undefined;
+const loadKrispPlugin = () => {
+  krispLoading ??= import('@100mslive/hms-noise-cancellation')
+    .then(({ HMSKrispPlugin }) => (krispPlugin = new HMSKrispPlugin()))
+    .catch(error => {
+      krispLoading = undefined;
+      throw error;
+    });
+  return krispLoading;
+};
+
+const useKrispPlugin = (shouldLoad: boolean) => {
+  const [plugin, setPlugin] = useState(krispPlugin);
+  useEffect(() => {
+    if (shouldLoad && !plugin) {
+      loadKrispPlugin()
+        .then(setPlugin)
+        .catch(error => console.error('Failed to load noise cancellation plugin', error));
+    }
+  }, [shouldLoad, plugin]);
+  return plugin;
+};
 // const optionsCSS = { fontWeight: '$semiBold', color: '$on_surface_high', w: '100%' };
 
 export const Options = ({
@@ -113,14 +137,15 @@ const useNoiseCancellationWithPlugin = () => {
       if (!isEnabledForRoom || inProgress) {
         return;
       }
-      if (!krispPlugin.checkSupport().isSupported) {
+      const plugin = await loadKrispPlugin();
+      if (!plugin.checkSupport().isSupported) {
         throw Error('Krisp plugin is not supported');
       }
       setInProgress(true);
       if (enabled) {
-        await actions.addPluginToAudioTrack(krispPlugin);
+        await actions.addPluginToAudioTrack(plugin);
       } else {
-        await actions.removePluginFromAudioTrack(krispPlugin);
+        await actions.removePluginFromAudioTrack(plugin);
       }
       setNoiseCancellationEnabled(enabled);
       setInProgress(false);
@@ -146,9 +171,10 @@ export const NoiseCancellation = ({
   const isNoiseCancellationEnabled = useIsNoiseCancellationEnabled();
   const { setNoiseCancellationWithPlugin, inProgress } = useNoiseCancellationWithPlugin();
   const room = useHMSStore(selectRoom);
-  const isKrispPluginAdded = useHMSStore(selectIsLocalAudioPluginPresent(krispPlugin.getName()));
+  const isKrispPluginAdded = useHMSStore(selectIsLocalAudioPluginPresent(KRISP_PLUGIN_NAME));
+  const plugin = useKrispPlugin(!!room.isNoiseCancellationEnabled && !!localPeerAudioTrackID);
 
-  if (!krispPlugin.isSupported() || !room.isNoiseCancellationEnabled || !localPeerAudioTrackID) {
+  if (!plugin?.isSupported() || !room.isNoiseCancellationEnabled || !localPeerAudioTrackID) {
     return null;
   }
 
@@ -226,7 +252,7 @@ const NoiseCancellationLevelSlider = () => {
   // the dropdown remounts. Krisp retains the level on its filter node;
   // re-mounting the slider used to reset the UI to 100% even though audio
   // was still being suppressed at the user's last picked level.
-  const [level, setLevel] = useState(() => krispPlugin.getNoiseSuppressionLevel());
+  const [level, setLevel] = useState(() => krispPlugin?.getNoiseSuppressionLevel() ?? 100);
 
   return (
     <Dropdown.Item
@@ -251,7 +277,7 @@ const NoiseCancellationLevelSlider = () => {
         value={[level]}
         onValueChange={value => {
           setLevel(value[0]);
-          krispPlugin.setNoiseSuppressionLevel(value[0]);
+          krispPlugin?.setNoiseSuppressionLevel(value[0]);
         }}
         thumbStyles={{ w: '$6', h: '$6' }}
       />
@@ -328,7 +354,7 @@ export const AudioVideoToggle = ({ hideOptions = false }: { hideOptions?: boolea
   const shouldShowAudioOutput = 'setSinkId' in HTMLMediaElement.prototype && Number(audioOutput?.length) > 0;
   const { screenType } = useRoomLayoutConferencingScreen();
   const [showSettings, setShowSettings] = useState(false);
-  const isKrispPluginAdded = useHMSStore(selectIsLocalAudioPluginPresent(krispPlugin.getName()));
+  const isKrispPluginAdded = useHMSStore(selectIsLocalAudioPluginPresent(KRISP_PLUGIN_NAME));
   const isNoiseCancellationEnabled = useIsNoiseCancellationEnabled();
   const { setNoiseCancellationWithPlugin, inProgress } = useNoiseCancellationWithPlugin();
   const showMuteIcon = !isLocalAudioEnabled || !toggleAudio;
