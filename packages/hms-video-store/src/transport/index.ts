@@ -16,6 +16,7 @@ import { PluginUsageTracker } from '../common/PluginUsageTracker';
 import { HMSConnectionRole, HMSTrickle } from '../connection/model';
 import { IPublishConnectionObserver } from '../connection/publish/IPublishConnectionObserver';
 import HMSPublishConnection from '../connection/publish/publishConnection';
+import { VP9TrackBitrate } from '../connection/publish/vp9Simulcast';
 import ISubscribeConnectionObserver from '../connection/subscribe/ISubscribeConnectionObserver';
 import HMSSubscribeConnection from '../connection/subscribe/subscribeConnection';
 import { DeviceManager } from '../device-manager';
@@ -488,6 +489,17 @@ export default class HMSTransport {
    * catch is the only caller, so every publish path — app addTrack, role change, migration —
    * gets the same answer.
    */
+  /** Bitrate cap and VP9 factor for the local video or screen track sent as nativeTrackId. */
+  private getVP9TrackBitrate(nativeTrackId: string): VP9TrackBitrate | undefined {
+    const track = this.store.getLocalPeerTracks().find(t => t.getTrackIDBeingSent() === nativeTrackId);
+    if (!(track instanceof HMSLocalVideoTrack)) {
+      return undefined;
+    }
+    const params = this.store.getPublishParams();
+    const source = track.source === 'screen' ? params?.screen : params?.video;
+    return { maxBitrate: track.settings.maxBitrate, vp9BitrateFactor: source?.vp9BitrateFactor };
+  }
+
   private isTrackStagedForPublish(track: HMSLocalTrack): boolean {
     return (
       !!track.publishedTrackId &&
@@ -1022,6 +1034,8 @@ export default class HMSTransport {
           this.signal,
           this.initConfig.rtcConfiguration,
           publishConnectionObserver,
+          () => this.store.getSimulcastLayers('regular'),
+          nativeTrackId => this.getVP9TrackBitrate(nativeTrackId),
         );
       }
 
