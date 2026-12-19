@@ -1,5 +1,10 @@
 import { IPublishConnectionObserver } from './IPublishConnectionObserver';
-import { singleEncodingMaxBitrate, vp9SimulcastParams, VP9TrackBitrate } from './vp9Simulcast';
+import {
+  singleEncodingMaxBitrate,
+  vp9ScalabilityModeFromAnswer,
+  vp9SimulcastParams,
+  VP9TrackBitrate,
+} from './vp9Simulcast';
 import { SimulcastLayer } from '../../interfaces/simulcast-layers';
 import JsonRpcSignal from '../../signal/jsonrpc';
 import { API_DATA_CHANNEL } from '../../utils/constants';
@@ -65,7 +70,7 @@ export default class HMSPublishConnection extends HMSConnection {
   /** Every publish answer lands here; the VP9 step runs after the drain and never fails the negotiation. */
   async setRemoteDescriptionAndDrainCandidates(description: RTCSessionDescriptionInit): Promise<void> {
     await super.setRemoteDescriptionAndDrainCandidates(description);
-    await this.enableVP9Simulcast();
+    await this.enableVP9Simulcast(vp9ScalabilityModeFromAnswer(description.sdp));
   }
 
   close() {
@@ -79,7 +84,7 @@ export default class HMSPublishConnection extends HMSConnection {
   }
 
   /** Runs after every answer: the codec is only known once negotiated, and new senders can appear. */
-  private async enableVP9Simulcast() {
+  private async enableVP9Simulcast(mode: string) {
     let senders: RTCRtpSender[];
     try {
       senders = this.nativeConnection.getSenders();
@@ -90,10 +95,10 @@ export default class HMSPublishConnection extends HMSConnection {
     for (const sender of senders) {
       try {
         const track = sender.track ? this.getVP9TrackBitrate(sender.track.id) : undefined;
-        const params = vp9SimulcastParams(sender.getParameters(), this.getVideoLayers(), track);
+        const params = vp9SimulcastParams(sender.getParameters(), this.getVideoLayers(), track, mode);
         if (params) {
           await sender.setParameters(params);
-          HMSLogger.d(this.TAG, `VP9 simulcast enabled for track ${sender.track?.id}`);
+          HMSLogger.d(this.TAG, `VP9 simulcast enabled for track ${sender.track?.id} with ${mode}`);
         }
       } catch (error) {
         HMSLogger.w(this.TAG, `enabling VP9 simulcast failed for track ${sender.track?.id}`, error);
