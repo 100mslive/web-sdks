@@ -111,7 +111,7 @@
     "examples/*"
   ],
   "engines": {
-    "node": ">=16"
+    "node": "^20.19.0 || ^22.12.0 || >=24.0.0"
   },
   "lint-staged": {
     "*.(js|ts|jsx|tsx)": "eslint"

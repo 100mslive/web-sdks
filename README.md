@@ -61,7 +61,7 @@ The 100ms SDK gives you everything you need to build scalable, high-quality live
 
 ### Local Setup
 
-> Node version 18.0.0 or later
+> Node 20.19+, 22.12+ or 24+ is needed to build this repo. CI runs on Node 20 and 24.
 
 if you are using a different version in other projects, use [nvm](https://github.com/nvm-sh/nvm?tab=readme-ov-file#installing-and-updating) to manage node versions.
 
